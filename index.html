@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sudoku Tech</title>
+<style>
+  :root { --bg:#030712; --card:rgba(8,18,36,.82); --line:#15486b; --txt:#dff6ff; --mut:#7ea2c4; --ok:#2bffb0; --bad:#ff3d71; --acc:#21d4fd; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html { background:var(--bg); }
+  body { font-family:ui-monospace,"Cascadia Code",Consolas,Menlo,monospace; background:radial-gradient(ellipse at top,#0b1d3a,var(--bg) 65%) fixed; color:var(--txt); min-height:100vh; display:flex; justify-content:center; padding:16px; }
+  #fundo { position:fixed; inset:0; width:100%; height:100%; z-index:-1; }
+  main { width:100%; max-width:520px; }
+  h1 { text-align:center; font-size:clamp(1.7rem,7vw,2.6rem); margin:4px 0 2px; letter-spacing:6px; text-transform:uppercase; text-shadow:0 0 8px var(--acc),0 0 28px var(--acc); }
+  h1 span { color:var(--ok); text-shadow:0 0 8px var(--ok),0 0 28px var(--ok); }
+  .sub { text-align:center; color:var(--mut); font-size:.72rem; letter-spacing:3px; margin-bottom:14px; }
+  .linha { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; align-items:center; margin-bottom:12px; font-size:.8rem; color:var(--mut); }
+  select, button { font:inherit; color:var(--txt); background:var(--card); border:1px solid var(--line); border-radius:4px; padding:8px 12px; cursor:pointer; touch-action:manipulation; }
+  button:hover:not(:disabled) { border-color:var(--acc); box-shadow:0 0 12px var(--acc); }
+  button[aria-pressed="true"] { border-color:var(--ok); color:var(--ok); }
+  button:disabled { cursor:default; opacity:.35; }
+  :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  .placar { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:12px; }
+  .placar div { background:var(--card); border:1px solid var(--line); border-bottom:2px solid var(--acc); padding:4px; text-align:center; font-size:.65rem; color:var(--mut); text-transform:uppercase; }
+  .placar b { display:block; color:var(--acc); font-size:1.2rem; }
+
+  #tabuleiro { display:grid; grid-template-columns:repeat(9,minmax(0,1fr)); grid-template-rows:repeat(9,minmax(0,1fr)); aspect-ratio:1; width:100%; border:2px solid var(--acc); background:var(--card); box-shadow:0 0 30px rgba(33,212,253,.25); }
+  .cel { border:0; border-right:1px solid var(--line); border-bottom:1px solid var(--line); border-radius:0; background:transparent; padding:0; min-width:0; min-height:0; overflow:hidden; display:flex; align-items:center; justify-content:center; font-size:clamp(1.1rem,6vw,1.9rem); line-height:1; color:var(--ok); }
+  .cel:hover:not(:disabled) { box-shadow:inset 0 0 10px var(--acc); }
+  .cel:focus-visible { outline-offset:-3px; }
+  .cel:nth-child(9n) { border-right:0; }
+  .cel:nth-child(n+73) { border-bottom:0; }
+  .cel:nth-child(9n+3), .cel:nth-child(9n+6) { border-right:2px solid var(--acc); }
+  .cel:nth-child(n+19):nth-child(-n+27), .cel:nth-child(n+46):nth-child(-n+54) { border-bottom:2px solid var(--acc); }
+  .cel.fixa { color:var(--txt); font-weight:bold; }
+  .cel.zona { background:rgba(33,212,253,.09); }
+  .cel.igual { background:rgba(43,255,176,.2); }
+  .cel.sel { background:rgba(33,212,253,.38); box-shadow:inset 0 0 0 2px var(--txt); }
+  .cel.erro { color:var(--bad); background:rgba(255,61,113,.2); }
+  .notas { display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,1fr); width:100%; height:100%; font-size:clamp(.5rem,2.3vw,.72rem); color:var(--mut); }
+  .notas i { font-style:normal; display:flex; align-items:center; justify-content:center; }
+  .notas i.marca { color:var(--ok); font-weight:bold; }
+
+  #numeros { display:grid; grid-template-columns:repeat(9,1fr); gap:5px; margin:12px 0 8px; }
+  #numeros button { padding:8px 0; font-size:1.3rem; font-weight:bold; }
+  #numeros small { display:block; font-size:.6rem; color:var(--mut); font-weight:normal; }
+  #msg { min-height:3em; margin:12px 0; text-align:center; line-height:1.6; font-size:.85rem; color:var(--mut); }
+  #msg strong { color:var(--ok); }
+  .ajuda { text-align:center; font-size:.68rem; color:var(--mut); line-height:1.6; }
+</style>
+</head>
+<body>
+<canvas id="fundo" aria-hidden="true"></canvas>
+<main>
+  <h1>Sudoku <span>Tech</span></h1>
+  <p class="sub">// CALIBRAGEM DA MATRIZ 9×9</p>
+
+  <div class="linha">
+    <label>Nível: <select id="nivel"><option value="facil">Fácil</option><option value="medio" selected>Médio</option><option value="dificil">Difícil</option></select></label>
+    <button id="btnNovo">↻ Novo jogo</button>
+  </div>
+  <div class="linha">
+    <button id="btnMusica">🎵 Música</button>
+    <button id="btnEfeitos">🔊 Efeitos</button>
+    <button id="btnVerificar">Mostrar erros</button>
+  </div>
+
+  <div class="placar">
+    <div>Tempo<b id="tempo">0:00</b></div>
+    <div>Erros<b id="erros">0</b></div>
+    <div>Dicas<b id="dicas">0</b></div>
+    <div>Recorde<b id="recorde">—</b></div>
+  </div>
+
+  <div id="tabuleiro" role="group" aria-label="Tabuleiro de Sudoku"></div>
+  <div id="numeros"></div>
+  <div class="linha">
+    <button id="btnDesfazer">↶ Desfazer</button>
+    <button id="btnApagar">⌫ Apagar</button>
+    <button id="btnNotas" aria-pressed="false">✏️ Notas</button>
+    <button id="btnDica">💡 Dica</button>
+  </div>
+  <div id="msg" role="status"></div>
+  <p class="ajuda">Teclado: 1–9 preenche · setas movem · Backspace apaga · N notas · Ctrl+Z desfaz</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const PISTAS = { facil: 40, medio: 32, dificil: 25 };
+const SALVO = "sudokuTechPartida";
+
+// ---------- Gerador e resolvedor ----------
+const LIN = i => Math.floor(i / 9), COL = i => i % 9, BLOCO = i => Math.floor(i / 27) * 3 + Math.floor(COL(i) / 3);
+const PARES = Array.from({ length: 81 }, (_, i) =>
+  [...Array(81).keys()].filter(j => j !== i && (LIN(i) === LIN(j) || COL(i) === COL(j) || BLOCO(i) === BLOCO(j))));
+
+function embaralhar(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+const candidatos = (g, i) => {
+  const usados = new Set(PARES[i].map(j => g[j]));
+  return [1,2,3,4,5,6,7,8,9].filter(n => !usados.has(n));
+};
+
+// Conta soluções (até "limite"), começando sempre pela casa com menos opções
+function resolver(g, limite, sortear) {
+  let melhor = -1, opcoes = null;
+  for (let i = 0; i < 81; i++) {
+    if (g[i]) continue;
+    const c = candidatos(g, i);
+    if (!opcoes || c.length < opcoes.length) { melhor = i; opcoes = c; if (c.length < 2) break; }
+  }
+  if (melhor < 0) return 1;
+  if (sortear) embaralhar(opcoes);
+  let total = 0;
+  for (const n of opcoes) {
+    g[melhor] = n;
+    total += resolver(g, limite - total, sortear);
+    if (total >= limite) {
+      if (!sortear) g[melhor] = 0;   // no sorteio, mantém a grade preenchida
+      return total;
+    }
+    g[melhor] = 0;
+  }
+  return total;
+}
+
+function gerar(pistas) {
+  const solucao = Array(81).fill(0);
+  resolver(solucao, 1, true);
+  const jogo = [...solucao];
+  let restam = 81;
+  for (const i of embaralhar([...Array(81).keys()])) {
+    if (restam <= pistas) break;
+    const valor = jogo[i];
+    jogo[i] = 0;
+    if (resolver([...jogo], 2, false) === 1) restam--;   // só remove se a solução continuar única
+    else jogo[i] = valor;
+  }
+  return { jogo, solucao };
+}
+
+// ---------- Estado ----------
+let p, sel = 0, modoNotas = false, verificar = true, relogio;
+const celulas = [];
+
+const formatar = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+const ler = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const chaveRecorde = () => "sudokuTechRecorde_" + p.nivel;
+
+function novoJogo() {
+  const nivel = $("nivel").value;
+  const { jogo, solucao } = gerar(PISTAS[nivel]);
+  p = { nivel, solucao, valores: jogo, fixas: jogo.map(Boolean), notas: jogo.map(() => []),
+        historico: [], tempo: 0, erros: 0, dicas: 0, fim: false };
+  sel = p.valores.indexOf(0);
+  $("msg").textContent = "Preencha linhas, colunas e blocos com os números de 1 a 9, sem repetir.";
+  desenhar(); salvar();
+}
+
+function salvar() { gravar(SALVO, p); }
+
+function desenhar() {
+  const atual = p.valores[sel];
+  celulas.forEach((el, i) => {
+    const v = p.valores[i];
+    const conflito = v && PARES[i].some(j => p.valores[j] === v);
+    const errada = v && !p.fixas[i] && (conflito || (verificar && v !== p.solucao[i]));
+    el.className = "cel";
+    if (p.fixas[i]) el.classList.add("fixa");
+    if (PARES[sel].includes(i)) el.classList.add("zona");
+    if (atual && v === atual) el.classList.add("igual");
+    if (i === sel) el.classList.add("sel");
+    if (errada) el.classList.add("erro");
+    el.tabIndex = i === sel ? 0 : -1;
+    if (v) el.textContent = v;
+    else if (p.notas[i].length)
+      el.innerHTML = '<span class="notas">' + [1,2,3,4,5,6,7,8,9].map(n =>
+        `<i${n === atual ? ' class="marca"' : ""}>${p.notas[i].includes(n) ? n : ""}</i>`).join("") + "</span>";
+    else el.textContent = "";
+    el.setAttribute("aria-label", `Linha ${LIN(i) + 1}, coluna ${COL(i) + 1}: ${v || "vazia"}${errada ? ", erro" : ""}`);
+  });
+  [...$("numeros").children].forEach((b, k) => {
+    const faltam = 9 - p.valores.filter((v, i) => v === k + 1 && v === p.solucao[i]).length;
+    b.querySelector("small").textContent = faltam;
+    b.disabled = p.fim || faltam === 0;
+  });
+  $("tempo").textContent = formatar(p.tempo);
+  $("erros").textContent = verificar ? p.erros : "—";
+  $("dicas").textContent = p.dicas;
+  const r = ler(chaveRecorde());
+  $("recorde").textContent = r ? formatar(r) : "—";
+  $("btnDesfazer").disabled = p.fim || !p.historico.length;
+  $("btnApagar").disabled = $("btnDica").disabled = p.fim;
+}
+
+// ---------- Jogadas ----------
+const registrar = () => {
+  p.historico.push({ valores: [...p.valores], notas: p.notas.map(n => [...n]) });
+  if (p.historico.length > 200) p.historico.shift();
+};
+
+function colocar(i, n) {
+  p.valores[i] = n;
+  p.notas[i] = [];
+  if (n === p.solucao[i]) PARES[i].forEach(j => p.notas[j] = p.notas[j].filter(x => x !== n));
+}
+
+function jogar(n) {
+  if (p.fim || p.fixas[sel]) return;
+  if (modoNotas) {
+    if (p.valores[sel]) return;
+    registrar();
+    const notas = p.notas[sel];
+    p.notas[sel] = notas.includes(n) ? notas.filter(x => x !== n) : [...notas, n];
+    efeito("virar");
+  } else {
+    if (p.valores[sel] === n) return;
+    registrar();
+    colocar(sel, n);
+    if (n !== p.solucao[sel]) {
+      p.erros++;
+      efeito(verificar ? "erro" : "virar");
+    } else efeito(verificar ? "acerto" : "virar");
+  }
+  conferir();
+}
+
+function apagar() {
+  if (p.fim || p.fixas[sel] || (!p.valores[sel] && !p.notas[sel].length)) return;
+  registrar();
+  p.valores[sel] = 0; p.notas[sel] = [];
+  efeito("virar");
+  desenhar(); salvar();
+}
+
+function desfazer() {
+  if (p.fim || !p.historico.length) return;
+  Object.assign(p, p.historico.pop());
+  efeito("virar");
+  desenhar(); salvar();
+}
+
+function dica() {
+  if (p.fim) return;
+  let i = sel;
+  if (p.valores[i] === p.solucao[i]) i = p.valores.findIndex((v, k) => v !== p.solucao[k]);
+  if (i < 0) return;
+  registrar();
+  sel = i; p.dicas++;
+  colocar(i, p.solucao[i]);
+  efeito("acerto");
+  conferir();
+}
+
+function conferir() {
+  if (p.valores.every((v, i) => v === p.solucao[i])) {
+    p.fim = true;
+    const r = ler(chaveRecorde());
+    const novo = !p.dicas && (!r || p.tempo < r);
+    if (novo) gravar(chaveRecorde(), Math.max(p.tempo, 1));
+    $("msg").innerHTML = `<strong>✔ Matriz calibrada!</strong><br>Tempo ${formatar(p.tempo)} · ${p.erros} erro(s) · ${p.dicas} dica(s)${novo ? " · novo recorde!" : ""}`;
+    setTimeout(() => efeito("vitoria"), 300);
+  } else if (p.valores.every(Boolean)) {
+    $("msg").textContent = "✖ Grade completa, mas há números incorretos.";
+  }
+  desenhar(); salvar();
+}
+
+function alternarNotas() {
+  modoNotas = !modoNotas;
+  $("btnNotas").setAttribute("aria-pressed", modoNotas);
+}
+
+function selecionar(i, focar) {
+  sel = i;
+  desenhar();
+  if (focar) celulas[i].focus();
+}
+
+// ---------- Áudio sintetizado (Web Audio): nenhum arquivo externo ----------
+const som = { musica: true, efeitos: true };
+try {
+  som.musica = localStorage.getItem("sudokuTechMusica") !== "off";
+  som.efeitos = localStorage.getItem("sudokuTechEfeitos") !== "off";
+} catch (e) {}
+let audio, canalMusica, canalEfeitos, passo = 0, proximo = 0;
+
+function iniciarAudio() {   // navegadores só liberam áudio após um clique ou tecla
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  if (!audio) {
+    audio = new Ctx();
+    canalMusica = audio.createGain(); canalEfeitos = audio.createGain();
+    canalMusica.connect(audio.destination); canalEfeitos.connect(audio.destination);
+    aplicarSom();
+    setInterval(tocarTrilha, 100);
+  }
+  if (audio.state === "suspended" && !document.hidden) audio.resume();
+}
+function nota(canal, freq, inicio, dur, tipo, vol) {
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = tipo; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, inicio);
+  g.gain.exponentialRampToValueAtTime(vol, inicio + .015);
+  g.gain.exponentialRampToValueAtTime(0.0001, inicio + dur);
+  o.connect(g).connect(canal);
+  o.start(inicio); o.stop(inicio + dur + .02);
+}
+const hz = n => 440 * 2 ** ((n - 69) / 12);
+const ACORDES = [[45,57,60,64], [41,57,60,65], [48,55,60,64], [43,55,59,62]]; // Am F C G
+function tocarTrilha() {   // versão calma, para não atrapalhar a concentração
+  if (!som.musica || audio.state !== "running") return;
+  if (proximo < audio.currentTime) proximo = audio.currentTime + .05;
+  while (proximo < audio.currentTime + .3) {
+    const [grave, ...ac] = ACORDES[Math.floor(passo / 16) % 4], i = passo % 16;
+    if (i === 0) ac.forEach(n => nota(canalMusica, hz(n), proximo, 4.2, "sine", .022));
+    if (i % 8 === 0) nota(canalMusica, hz(grave), proximo, .6, "triangle", .07);
+    if (i % 4 === 2) nota(canalMusica, hz(ac[[0,1,2,1][Math.floor(i / 4)]] + 12), proximo, .35, "triangle", .022);
+    proximo += .28; passo++;
+  }
+}
+const EFEITOS = {   // [nota, atraso, duração, timbre]
+  virar:   [[81,0,.06,"triangle"]],
+  acerto:  [[76,0,.1,"sine"], [83,.08,.18,"sine"]],
+  erro:    [[43,0,.18,"sawtooth"], [37,.12,.26,"sawtooth"]],
+  vitoria: [[72,0,.15,"square"], [76,.12,.15,"square"], [79,.24,.15,"square"], [84,.36,.45,"square"]]
+};
+function efeito(nome) {
+  if (!som.efeitos) return;
+  iniciarAudio();
+  if (!audio) return;
+  for (const [n, atraso, dur, tipo] of EFEITOS[nome])
+    nota(canalEfeitos, hz(n), audio.currentTime + atraso, dur, tipo, tipo === "sine" || tipo === "triangle" ? .16 : .07);
+}
+function aplicarSom() {
+  $("btnMusica").textContent = "🎵 Música: " + (som.musica ? "ligada" : "desligada");
+  $("btnEfeitos").textContent = (som.efeitos ? "🔊" : "🔇") + " Efeitos: " + (som.efeitos ? "ligados" : "desligados");
+  $("btnMusica").setAttribute("aria-pressed", som.musica);
+  $("btnEfeitos").setAttribute("aria-pressed", som.efeitos);
+  if (audio) {
+    canalMusica.gain.value = som.musica ? 1 : 0;
+    canalEfeitos.gain.value = som.efeitos ? 1 : 0;
+  }
+}
+function alternar(tipo) {
+  som[tipo] = !som[tipo];
+  try { localStorage.setItem(tipo === "musica" ? "sudokuTechMusica" : "sudokuTechEfeitos", som[tipo] ? "on" : "off"); } catch (e) {}
+  iniciarAudio(); aplicarSom();
+}
+
+// ---------- Fundo: trilhas de circuito com pulsos de dados ----------
+const tela = $("fundo"), ctx = tela.getContext("2d");
+const parado = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let trilhas = [];
+function montarFundo() {
+  tela.width = innerWidth; tela.height = innerHeight;
+  trilhas = Array.from({ length: Math.ceil(innerWidth / 45) }, () => {
+    let x = Math.round(Math.random() * innerWidth / 30) * 30, y = Math.round(Math.random() * innerHeight / 30) * 30;
+    const pts = [[x, y]];
+    for (let i = 0; i < 5; i++) {
+      const d = (Math.random() < .5 ? -1 : 1) * 30 * (1 + Math.floor(Math.random() * 4));
+      if (i % 2) y += d; else x += d;
+      pts.push([x, y]);
+    }
+    return { p: pts, t: Math.random() * 5, v: .006 + Math.random() * .012 };
+  });
+  pintar();
+}
+function pintar() {
+  ctx.clearRect(0, 0, tela.width, tela.height);
+  for (const tr of trilhas) {
+    ctx.strokeStyle = "rgba(33,212,253,.13)";
+    ctx.beginPath(); tr.p.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+    ctx.fillStyle = "rgba(33,212,253,.3)";
+    for (const [x, y] of [tr.p[0], tr.p[5]]) ctx.fillRect(x - 2, y - 2, 4, 4);
+    if (parado) continue;
+    tr.t = (tr.t + tr.v) % 5;
+    const i = Math.floor(tr.t), f = tr.t - i, [a, b] = [tr.p[i], tr.p[i + 1]];
+    ctx.fillStyle = "#2bffb0";
+    ctx.fillRect(a[0] + (b[0] - a[0]) * f - 2, a[1] + (b[1] - a[1]) * f - 2, 4, 4);
+  }
+}
+function animar() { pintar(); requestAnimationFrame(animar); }
+
+// ---------- Montagem ----------
+for (let i = 0; i < 81; i++) {
+  const b = document.createElement("button");
+  b.onclick = () => selecionar(i, true);
+  celulas.push(b);
+  $("tabuleiro").appendChild(b);
+}
+for (let n = 1; n <= 9; n++) {
+  const b = document.createElement("button");
+  b.innerHTML = `${n}<small></small>`;
+  b.onclick = () => jogar(n);
+  $("numeros").appendChild(b);
+}
+$("btnNovo").onclick = novoJogo;
+$("nivel").onchange = e => { e.target.blur(); novoJogo(); };
+$("btnApagar").onclick = apagar;
+$("btnDesfazer").onclick = desfazer;
+$("btnDica").onclick = dica;
+$("btnNotas").onclick = alternarNotas;
+$("btnMusica").onclick = () => alternar("musica");
+$("btnEfeitos").onclick = () => alternar("efeitos");
+$("btnVerificar").onclick = () => {
+  verificar = !verificar;
+  $("btnVerificar").setAttribute("aria-pressed", verificar);
+  desenhar();
+};
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT") return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); return desfazer(); }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const setas = { ArrowUp: -9, ArrowDown: 9, ArrowLeft: -1, ArrowRight: 1 };
+  if (/^[1-9]$/.test(e.key)) jogar(Number(e.key));
+  else if (e.key in setas) {
+    e.preventDefault();
+    const d = setas[e.key];
+    const destino = Math.abs(d) === 9 ? (sel + d + 81) % 81 : LIN(sel) * 9 + (COL(sel) + d + 9) % 9;
+    selecionar(destino, true);
+  }
+  else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0") { e.preventDefault(); apagar(); }
+  else if (e.key.toLowerCase() === "n") alternarNotas();
+});
+addEventListener("pointerdown", iniciarAudio);
+addEventListener("keydown", iniciarAudio);
+addEventListener("resize", montarFundo);
+document.addEventListener("visibilitychange", () => { if (audio) document.hidden ? audio.suspend() : audio.resume(); });
+
+// Cronômetro: para quando a aba fica oculta
+relogio = setInterval(() => {
+  if (p.fim || document.hidden) return;
+  p.tempo++;
+  $("tempo").textContent = formatar(p.tempo);
+  salvar();
+}, 1000);
+
+$("btnVerificar").setAttribute("aria-pressed", verificar);
+aplicarSom();
+montarFundo();
+if (!parado) animar();
+
+// Retoma a partida salva, se houver uma em andamento
+const anterior = ler(SALVO);
+if (anterior && !anterior.fim && anterior.valores?.length === 81) {
+  p = anterior;
+  $("nivel").value = p.nivel;
+  sel = Math.max(p.valores.indexOf(0), 0);
+  $("msg").textContent = "Partida anterior restaurada.";
+  desenhar();
+} else novoJogo();
+</script>
+</body>
+</html>
